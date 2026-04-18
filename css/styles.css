@@ -3,26 +3,257 @@
     src: url("../assets/fonts/CranberryBlues.ttf");
 }
 
+:root {
+    --bg-0: #0b0221;
+    --bg-1: #1a0b3b;
+    --bg-2: #3d1d6b;
+    --neon: #ff2bd6;
+    --neon-2: #38e7ff;
+    --neon-3: #ffd23f;
+    --text: #ecf0ff;
+    --dim: #9aa3c7;
+    --danger: #ff5470;
+    --good: #5bff98;
+    --card-bg: rgba(20, 10, 50, 0.55);
+    --card-border: rgba(56, 231, 255, 0.25);
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+    margin: 0;
+    padding: 0;
+    min-height: 100vh;
+    font-family: 'Orbitron', 'Segoe UI', sans-serif;
+    color: var(--text);
+    background:
+        radial-gradient(ellipse at 20% 0%, rgba(255, 43, 214, 0.25), transparent 60%),
+        radial-gradient(ellipse at 80% 100%, rgba(56, 231, 255, 0.2), transparent 55%),
+        linear-gradient(180deg, var(--bg-0), var(--bg-1) 60%, var(--bg-2));
+    background-attachment: fixed;
+    overflow-x: hidden;
+}
+
+/* Animated star field */
+.stars {
+    position: fixed;
+    inset: 0;
+    background-image:
+        radial-gradient(1px 1px at 10% 20%, #fff, transparent),
+        radial-gradient(1px 1px at 30% 80%, #fff, transparent),
+        radial-gradient(1.5px 1.5px at 55% 40%, #fff, transparent),
+        radial-gradient(1px 1px at 70% 10%, #fff, transparent),
+        radial-gradient(1px 1px at 85% 60%, #fff, transparent),
+        radial-gradient(1.5px 1.5px at 45% 90%, #fff, transparent),
+        radial-gradient(1px 1px at 95% 35%, #fff, transparent);
+    opacity: 0.7;
+    animation: drift 60s linear infinite;
+    pointer-events: none;
+    z-index: 0;
+}
+.stars--slow {
+    animation-duration: 180s;
+    opacity: 0.35;
+    filter: blur(1px);
+}
+@keyframes drift {
+    from { transform: translateY(0); }
+    to { transform: translateY(-200px); }
+}
+
+/* Header */
+.top-bar {
+    position: relative;
+    z-index: 2;
+    text-align: center;
+    padding: 24px 16px 8px;
+}
 h1 {
-    font-family: "CranberryBlues";
-    color: red;
-    border: 2px solid blue;
-    background-color: rgb(81, 255, 0);
+    margin: 0;
+    font-family: 'Press Start 2P', 'CranberryBlues', monospace;
+    font-size: clamp(22px, 3vw, 40px);
+    letter-spacing: 3px;
+    line-height: 1.2;
+}
+.glitch {
+    color: var(--neon);
+    text-shadow:
+        0 0 10px rgba(255, 43, 214, 0.8),
+        0 0 25px rgba(255, 43, 214, 0.5),
+        2px 0 var(--neon-2),
+        -2px 0 var(--neon-3);
+    animation: flicker 3s infinite;
+}
+.accent {
+    color: var(--neon-2);
+    text-shadow: 0 0 12px rgba(56, 231, 255, 0.8);
+}
+@keyframes flicker {
+    0%, 18%, 22%, 25%, 53%, 57%, 100% { opacity: 1; }
+    20%, 24%, 55% { opacity: 0.6; }
+}
+.subtitle {
+    margin: 10px 0 0;
+    color: var(--dim);
+    letter-spacing: 4px;
+    font-size: 12px;
+    text-transform: uppercase;
 }
 
+/* Layout */
+.game-wrapper {
+    position: relative;
+    z-index: 2;
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    gap: 24px;
+    padding: 24px;
+    flex-wrap: wrap;
+}
+
+/* HUD */
+.hud {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    width: 220px;
+}
+.hud-card {
+    background: var(--card-bg);
+    border: 1px solid var(--card-border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    box-shadow:
+        0 8px 32px rgba(0, 0, 0, 0.35),
+        inset 0 1px 0 rgba(255, 255, 255, 0.06);
+    transition: transform .2s ease, box-shadow .2s ease;
+}
+.hud-card:hover {
+    transform: translateY(-2px);
+    box-shadow:
+        0 12px 40px rgba(56, 231, 255, 0.25),
+        inset 0 1px 0 rgba(255, 255, 255, 0.1);
+}
+.hud-label {
+    font-size: 11px;
+    letter-spacing: 3px;
+    color: var(--dim);
+    text-transform: uppercase;
+    margin-bottom: 6px;
+}
+.hud-value {
+    font-family: 'Press Start 2P', monospace;
+    font-size: 22px;
+    color: var(--neon-3);
+    text-shadow: 0 0 10px rgba(255, 210, 63, 0.6);
+}
+.hud-card .hud-value.lives { color: var(--danger); text-shadow: 0 0 10px rgba(255, 84, 112, 0.6); }
+.heart {
+    display: inline-block;
+    transition: transform .3s ease, opacity .3s ease;
+    text-shadow: 0 0 10px rgba(255, 84, 112, 0.9);
+}
+.heart.lost {
+    opacity: 0.15;
+    transform: scale(0.7) rotate(20deg);
+    text-shadow: none;
+}
+
+.combo {
+    opacity: 0;
+    transform: scale(0.9);
+    transition: opacity .25s, transform .25s;
+}
+.combo.active { opacity: 1; transform: scale(1); }
+.combo .hud-value { color: var(--good); text-shadow: 0 0 12px rgba(91, 255, 152, 0.7); }
+
+.controls ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+    font-size: 12px;
+    line-height: 1.9;
+    color: var(--text);
+}
+kbd {
+    display: inline-block;
+    min-width: 22px;
+    padding: 2px 6px;
+    margin: 0 2px;
+    border-radius: 5px;
+    background: #120731;
+    border: 1px solid var(--card-border);
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.4);
+    font-family: 'Press Start 2P', monospace;
+    font-size: 10px;
+    color: var(--neon-2);
+}
+.tips {
+    font-size: 12px;
+    line-height: 1.55;
+    color: var(--text);
+}
+.tips p { margin: 4px 0 0; }
+.tips strong { color: var(--danger); }
+
+/* Canvas */
+.canvas-frame {
+    position: relative;
+    padding: 6px;
+    border-radius: 18px;
+    background: linear-gradient(135deg, var(--neon), var(--neon-2), var(--neon-3));
+    box-shadow:
+        0 25px 80px rgba(0, 0, 0, 0.55),
+        0 0 45px rgba(255, 43, 214, 0.35);
+    animation: borderShift 8s linear infinite;
+    background-size: 200% 200%;
+}
+@keyframes borderShift {
+    0% { background-position: 0% 0%; }
+    50% { background-position: 100% 100%; }
+    100% { background-position: 0% 0%; }
+}
 #myCanvas {
-    border:1px solid black;
-    background-color: lightgrey;
+    display: block;
+    border-radius: 12px;
+    background:
+        radial-gradient(ellipse at 50% 120%, rgba(255, 210, 63, 0.3), transparent 60%),
+        linear-gradient(180deg, #0a0333 0%, #29105a 70%, #5b1a72 100%);
+    cursor: crosshair;
 }
 
+.sound-toggle {
+    position: absolute;
+    top: 14px;
+    right: 14px;
+    width: 38px;
+    height: 38px;
+    border-radius: 50%;
+    border: 1px solid var(--card-border);
+    background: rgba(11, 2, 33, 0.7);
+    color: var(--text);
+    font-size: 16px;
+    cursor: pointer;
+    backdrop-filter: blur(6px);
+    transition: background .2s, transform .1s;
+}
+.sound-toggle:hover { background: rgba(56, 231, 255, 0.15); }
+.sound-toggle:active { transform: scale(0.95); }
 
+.foot {
+    position: relative;
+    z-index: 2;
+    text-align: center;
+    padding: 18px;
+    color: var(--dim);
+    font-size: 12px;
+    letter-spacing: 2px;
+}
 
-#infosJeu {
-     font-family: "CranberryBlues";
-     color:red;
-     font-size:20px;
-    position:absolute;
-    left:30px;
-    top:580px;
-    user-select: none;
+@media (max-width: 1080px) {
+    .hud { width: 100%; max-width: 600px; flex-direction: row; flex-wrap: wrap; }
+    .hud-card { flex: 1 1 140px; }
 }
