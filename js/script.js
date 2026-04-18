@@ -10,6 +10,7 @@ let zelda;
 
 let niveauCourant = 1;
 let score = 0;
+let scoreDebutNiveau = 0; // score au début du niveau en cours (pour progression isolée)
 let vies = 3;
 let combo = 1;
 let lastCoinTime = 0;
@@ -25,6 +26,8 @@ let soundOn = true;
 
 let lastTs = 0;
 let menuTick = 0;
+let currentMusic = null;
+let musicStarted = false;
 
 const inputKeys = new Map();
 const pressedOnce = new Set(); // touches à usage unique (tant que pas relâchées)
@@ -50,6 +53,9 @@ function startGame(assetsLoaded) {
     canvasHauteur = canvas.height;
     assets = assetsLoaded;
 
+    // Musique de fond chargée en arrière-plan (ne bloque pas le démarrage)
+    if (typeof loadMusicAsync === "function") loadMusicAsync(assets);
+
     canvas.addEventListener("mousedown", handleCanvasClick);
 
     const soundBtn = document.getElementById("soundToggle");
@@ -57,8 +63,22 @@ function startGame(assetsLoaded) {
         soundBtn.addEventListener("click", () => {
             soundOn = !soundOn;
             soundBtn.textContent = soundOn ? "🔊" : "🔇";
+            if (!soundOn && currentMusic && currentMusic.stop) {
+                try { currentMusic.stop(); } catch (e) {}
+            } else if (soundOn && currentMusic && currentMusic.play) {
+                try { currentMusic.play(); } catch (e) {}
+            }
         });
     }
+
+    // La musique doit être déclenchée après une interaction utilisateur (autoplay policy)
+    const startMusicOnce = () => {
+        if (musicStarted) return;
+        musicStarted = true;
+        playMusic("concertino");
+    };
+    canvas.addEventListener("mousedown", startMusicOnce, { once: true });
+    window.addEventListener("keydown", startMusicOnce, { once: true });
 
     resetPartie();
     updateHUD();
@@ -68,6 +88,7 @@ function startGame(assetsLoaded) {
 function resetPartie() {
     niveauCourant = 1;
     score = 0;
+    scoreDebutNiveau = 0;
     vies = 3;
     combo = 1;
     tableauDesBalles = [];
@@ -97,9 +118,37 @@ function handleCanvasClick() {
 }
 
 // ---- Boucle principale -------------------------------------
+function handleGlobalKey() {
+    // Permet d'avancer depuis les écrans de transition avec la touche d'attaque
+    if ((inputKeys.get("a") || inputKeys.get("A")) && !pressedOnce.has("a-global")) {
+        pressedOnce.add("a-global");
+        switch (etatJeu) {
+            case "MenuPrincipal":
+                etatJeu = "JeuEnCours";
+                creerDesBalles(niveauCourant + 1);
+                break;
+            case "EcranChangementNiveau":
+                niveauSuivant();
+                break;
+            case "GameOver":
+            case "Victoire":
+                resetPartie();
+                etatJeu = "MenuPrincipal";
+                updateHUD();
+                break;
+        }
+    }
+    if (!inputKeys.get("a") && !inputKeys.get("A")) {
+        pressedOnce.delete("a-global");
+    }
+}
+
 function animationLoop(ts) {
     const dt = Math.min(40, ts - lastTs || 16);
     lastTs = ts;
+
+    handleGlobalKey();
+    manageMusic();
 
     ctx.save();
     shake.apply(ctx);
@@ -212,9 +261,6 @@ function updateJeu(dt, ts) {
         if (zelda.attack()) {
             spawnSlashParticles();
         }
-        // Raccourci : 'a' passe également au niveau suivant
-        etatJeu = "EcranChangementNiveau";
-        return;
     }
 
     zelda.update(dt);
@@ -255,8 +301,8 @@ function updateJeu(dt, ts) {
         return;
     }
     if (tableauDesBalles.length === 0) creerDesBalles(niveauCourant + 2);
-    if (tableauDesPillards.length === 0 && niveauCourant > 1) {
-        creerDesPillards(Math.min(5, Math.ceil(niveauCourant / 2)));
+    if (tableauDesPillards.length === 0 && niveauCourant >= 3) {
+        creerDesPillards(Math.min(3, Math.ceil(niveauCourant / 3)));
     }
 
     if (score <= -200 || vies <= 0) {
@@ -269,8 +315,8 @@ function updateJeu(dt, ts) {
 
 // ---- HUD in-canvas (barre de progression) ------------------
 function drawHUDCanvas() {
-    const target = niveauCourant * 30;
-    const pct = Math.max(0, Math.min(1, score / target));
+    const target = deltaCibleNiveau();
+    const pct = Math.max(0, Math.min(1, progressionNiveau() / target));
     ctx.save();
     ctx.fillStyle = "rgba(10,3,40,0.7)";
     ctx.fillRect(20, 20, 200, 12);
@@ -413,7 +459,7 @@ function creerDesBalles(nb) {
     for (let i = 0; i < nb; i++) {
         const x = 30 + Math.random() * (canvas.width - 120);
         const y = -Math.random() * 300;
-        const vy = 1 + Math.random() * (1 + niveauCourant * 0.2);
+        const vy = 0.6 + Math.random() * (0.6 + niveauCourant * 0.08);
         tableauDesBalles.push(new Monnet(x, y, 0, 0, 0.3, vy));
     }
 }
@@ -422,22 +468,37 @@ function creerDesPillards(nb) {
     for (let i = 0; i < nb; i++) {
         const x = Math.random() * (canvas.width - 80);
         const y = canvas.height - 90;
-        let vx = 1.5 + Math.random() * 2 + niveauCourant * 0.15;
+        let vx = 0.8 + Math.random() * 1.2 + niveauCourant * 0.08;
         if (Math.random() < 0.5) vx = -vx;
         tableauDesPillards.push(new Pillard(x, y, 0, 0, 0.7, vx));
     }
 }
 
+// Points à gagner DANS le niveau courant pour le terminer.
+function deltaCibleNiveau() {
+    return 20 + (niveauCourant - 1) * 15;
+}
+
+function progressionNiveau() {
+    return Math.max(0, score - scoreDebutNiveau);
+}
+
 function niveauFini() {
-    return score >= niveauCourant * 30;
+    return progressionNiveau() >= deltaCibleNiveau();
 }
 
 function niveauSuivant() {
+    // Mémorise le score atteint pour isoler la progression du prochain niveau :
+    // spammer la touche après la fin d'un niveau ne peut plus en enchaîner un second.
+    scoreDebutNiveau = score;
     niveauCourant++;
     tableauDesBalles = [];
     tableauDesPillards = [];
+    combo = 1;
+    toggleComboCard(false);
     creerDesBalles(niveauCourant + 2);
-    if (niveauCourant > 1) creerDesPillards(Math.min(5, Math.ceil(niveauCourant / 2)));
+    // Les pillards apparaissent à partir du niveau 3
+    if (niveauCourant >= 3) creerDesPillards(Math.min(3, Math.ceil(niveauCourant / 3)));
     etatJeu = "JeuEnCours";
     updateHUD();
 }
@@ -533,4 +594,26 @@ function toggleComboCard(active) {
 function playSafe(name) {
     if (!soundOn) return;
     try { assets[name] && assets[name].play && assets[name].play(); } catch (e) { /* ignore */ }
+}
+
+function playMusic(name) {
+    if (!soundOn) return;
+    const track = assets[name];
+    if (!track || !track.play) return;
+    if (currentMusic && currentMusic !== track) {
+        try { currentMusic.stop(); } catch (e) {}
+    }
+    currentMusic = track;
+    try { track.play(); } catch (e) {}
+}
+
+function manageMusic() {
+    if (!musicStarted) return;
+    // Changement d'ambiance selon l'état
+    const desired =
+        etatJeu === "GameOver" || etatJeu === "Victoire" ? "xmas" :
+        "concertino";
+    if (currentMusic !== assets[desired]) {
+        playMusic(desired);
+    }
 }
