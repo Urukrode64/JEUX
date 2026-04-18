@@ -1,46 +1,77 @@
+<!DOCTYPE html>
 <html lang="fr">
 
 <head>
-    <title>Squelette Jeu JS</title>
+    <title>Zelda's Quest — Chasse aux pièces</title>
     <meta charset="UTF-8">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="./css/styles.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/howler/1.1.28/howler.min.js"></script>
-    <script src="./js/balle.js"></script>
-    <script src="./js/balleAvecVitesseXY.js"></script>
-    <script src="./js/balleAvecVitesseEtAngle.js"></script>
-    <script src="./js/balleChercheuse.js"></script>
-
     <script src="./js/collisions.js"></script>
-    <script src="./js/script.js"></script>
-    <script src="./js/ecouteurs.js"></script>
     <script src="./js/assets.js"></script>
     <script src="./js/personnage.js"></script>
     <script src="./js/monnet.js"></script>
     <script src="./js/pillard.js"></script>
-
-
-    
+    <script src="./js/particules.js"></script>
+    <script src="./js/script.js"></script>
 </head>
 
 <body>
-    <h1>Premier jeu en JS / ESTIA-MBDS 2021</h1>
-    <canvas width=600 height=500 id="myCanvas"></canvas>
-    <div id="infosJeu">
-        Score : <span id="score">0</span>
-        <br>
-        Niveau : <span id="niveau">1</span>
-        <br><br>
-        Utilsez les fleches directionnelles gauche/droite pour se deplacer.
-        <br>
-        Utilisez "a" pour attaquer.
-        <br>
-        Amassez le maximum de pieces.
-        <br>
-        Attention, des pillards veulent vous les derober... tuez les !
-        <br>
-        Si ton score passe sous les -200, c'est perdu ! 
-    </div>
-</body>
+    <div class="stars"></div>
+    <div class="stars stars--slow"></div>
 
+    <header class="top-bar">
+        <h1><span class="glitch">ZELDA'S</span> <span class="accent">QUEST</span></h1>
+        <p class="subtitle">ESTIA-MBDS · Premier jeu en JS</p>
+    </header>
+
+    <main class="game-wrapper">
+        <aside class="hud hud--left">
+            <div class="hud-card">
+                <div class="hud-label">SCORE</div>
+                <div class="hud-value" id="score">0</div>
+            </div>
+            <div class="hud-card">
+                <div class="hud-label">NIVEAU</div>
+                <div class="hud-value" id="niveau">1</div>
+            </div>
+            <div class="hud-card">
+                <div class="hud-label">VIES</div>
+                <div class="hud-value lives" id="vies">
+                    <span class="heart">♥</span><span class="heart">♥</span><span class="heart">♥</span>
+                </div>
+            </div>
+            <div class="hud-card combo" id="comboCard" aria-hidden="true">
+                <div class="hud-label">COMBO</div>
+                <div class="hud-value" id="combo">x1</div>
+            </div>
+        </aside>
+
+        <div class="canvas-frame">
+            <canvas width="600" height="500" id="myCanvas"></canvas>
+            <button class="sound-toggle" id="soundToggle" title="Couper / rétablir le son">🔊</button>
+        </div>
+
+        <aside class="hud hud--right">
+            <div class="hud-card controls">
+                <div class="hud-label">CONTRÔLES</div>
+                <ul>
+                    <li><kbd>←</kbd> <kbd>→</kbd> Déplacer</li>
+                    <li><kbd>A</kbd> Attaquer / niveau suivant</li>
+                    <li><kbd>Espace</kbd> Sauter</li>
+                    <li><kbd>P</kbd> Pause</li>
+                </ul>
+            </div>
+            <div class="hud-card tips">
+                <div class="hud-label">OBJECTIF</div>
+                <p>Collecte les pièces 💰, évite ou tue les pillards avec <kbd>A</kbd>. Si ton score chute sous <strong>-200</strong>, c'est perdu !</p>
+            </div>
+        </aside>
+    </main>
+
+    <footer class="foot">Made with ❤ in vanilla JS</footer>
+</body>
 
 </html>

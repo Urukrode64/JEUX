@@ -1,291 +1,536 @@
-// 1 On dÃ©finisse une sorte de "programme principal"
-// le point d'entrÃ©e du code qui sera appelÃ©e dÃ¨s que la
-// page ET SES RESSOURCES est chargÃ©e
+// ============================================================
+//  Zelda's Quest — boucle principale & gestion des états du jeu
+// ============================================================
 
 window.onload = init;
 
-let grille;
 let canvas, ctx, canvasLargeur, canvasHauteur;
-let mousePos = {};
-let userState = "rien";
-let cookieDragguee = null;
 let assets;
+let zelda;
+
 let niveauCourant = 1;
 let score = 0;
-let etatJeu = "MenuPrincipal";
+let vies = 3;
+let combo = 1;
+let lastCoinTime = 0;
+let comboTimeout = 1800;
+
+let etatJeu = "MenuPrincipal"; // MenuPrincipal | JeuEnCours | EcranChangementNiveau | GameOver | Pause | Victoire
 let tableauDesBalles = [];
 let tableauDesPillards = [];
+let particules = [];
+let floatingTexts = [];
+let shake;
+let soundOn = true;
 
-var inputKeys = new Map();
-inputKeys.set("ArrowLeft", false);
-inputKeys.set("ArrowRight", false);
+let lastTs = 0;
+let menuTick = 0;
 
-
+const inputKeys = new Map();
+const pressedOnce = new Set(); // touches à usage unique (tant que pas relâchées)
 
 function init() {
-  console.log("Page et ressources prÃªtes Ã  l'emploi");
-  // appelÃ©e quand la page et ses ressources sont prÃªtes.
-  // On dit aussi que le DOM est ready (en fait un peu plus...)
-  window.addEventListener('keydown', function (evt) {
-    inputKeys.set(evt.key, true);
-  });
-  window.addEventListener('keyup', function (evt) {
-    inputKeys.set(evt.key, false);
-  });
+    shake = new ScreenShake();
+    window.addEventListener('keydown', (e) => {
+        inputKeys.set(e.key, true);
+        if (["ArrowLeft", "ArrowRight", " ", "Space"].includes(e.key)) e.preventDefault();
+    });
+    window.addEventListener('keyup', (e) => {
+        inputKeys.set(e.key, false);
+        pressedOnce.delete(e.key);
+    });
 
-  loadAssets(startGame);
+    loadAssets(startGame);
 }
 
 function startGame(assetsLoaded) {
-  canvas = document.querySelector("#myCanvas");
-  ctx = canvas.getContext("2d");
-  canvasLargeur = canvas.width;
-  canvasHauteur = canvas.height;
-  assets = assetsLoaded;
+    canvas = document.querySelector("#myCanvas");
+    ctx = canvas.getContext("2d");
+    canvasLargeur = canvas.width;
+    canvasHauteur = canvas.height;
+    assets = assetsLoaded;
 
+    canvas.addEventListener("mousedown", handleCanvasClick);
 
-  canvas.onmousedown = traiteMouseDown;
-  canvas.onmouseup = traiteMouseUp;
-  zelda = new Personnage(canvas.width / 2, canvas.height - 64, 0, 0, 1); //x, y, stepX, stepY, s
-  creerDesBalles(niveauCourant + 1);
-  
-  
+    const soundBtn = document.getElementById("soundToggle");
+    if (soundBtn) {
+        soundBtn.addEventListener("click", () => {
+            soundOn = !soundOn;
+            soundBtn.textContent = soundOn ? "🔊" : "🔇";
+        });
+    }
 
-
-  requestAnimationFrame(animationLoop);
+    resetPartie();
+    updateHUD();
+    requestAnimationFrame(animationLoop);
 }
 
-function traiteMouseDown(event) {
-  //console.log("Souris cliquÃ©e bouton = " + event.button);
-  //console.log("souris clickÃ©e " + mousePos.x + " " + mousePos.y);
-  assets.plop.play();
-
-  switch (userState) {
-    case "cookieEnDrag":
-    case "rien":
-      // on a cliquÃ© sur une cookie, on va recherche la cookie en fonction
-      // du x et du y cliquÃ©
-      // puis on va changer l'Ã©tat pour "cookieEnDrag"
-      userState = "cookieEnDrag";
-
-      cookieDraggee = grille.getCookie(mousePos.x, mousePos.y);
-  }
+function resetPartie() {
+    niveauCourant = 1;
+    score = 0;
+    vies = 3;
+    combo = 1;
+    tableauDesBalles = [];
+    tableauDesPillards = [];
+    particules = [];
+    floatingTexts = [];
+    zelda = new Personnage(canvas.width / 2 - 32, canvas.height - 80, 0, 0, 1);
 }
 
-function traiteMouseUp(event) {
-  console.log("Souris relÃ¢chÃ©e bouton = " + event.button);
-  console.log("souris relÃ¢chÃ©e " + mousePos.x + " " + mousePos.y);
-  switch (userState) {
-    case "cookieEnDrag":
-      //cookieCible = grille.getCookie(mousePos.x, mousePos.y);
-      // regarder si on peut swapper ? ou si on est pas trop loin....
-      console.log(
-        "on essaie d echanger avec une cookie de type : " + cookieCible.type
-      );
-      userState = "rien";
-      break;
-    case "rien":
-      break;
-  }
+// ---- Entrée souris -----------------------------------------
+function handleCanvasClick() {
+    switch (etatJeu) {
+        case "MenuPrincipal":
+            etatJeu = "JeuEnCours";
+            creerDesBalles(niveauCourant + 1);
+            break;
+        case "EcranChangementNiveau":
+            niveauSuivant();
+            break;
+        case "GameOver":
+        case "Victoire":
+            resetPartie();
+            etatJeu = "MenuPrincipal";
+            updateHUD();
+            break;
+    }
 }
 
+// ---- Boucle principale -------------------------------------
+function animationLoop(ts) {
+    const dt = Math.min(40, ts - lastTs || 16);
+    lastTs = ts;
 
+    ctx.save();
+    shake.apply(ctx);
+    ctx.clearRect(-20, -20, canvasLargeur + 40, canvasHauteur + 40);
 
-function animationLoop() {
-  // Efface le canvas
-  ctx.clearRect(0, 0, canvasLargeur, canvasHauteur);
-  afficheInfoJeu(); // scores, niveau etc.
+    drawBackground(ts);
 
+    switch (etatJeu) {
+        case "MenuPrincipal":          afficheMenuPrincipal(ts); break;
+        case "JeuEnCours":             updateJeu(dt, ts); break;
+        case "Pause":                  drawPauseOverlay(); break;
+        case "EcranChangementNiveau":  afficheEcranChangementNiveau(ts); break;
+        case "GameOver":               afficheEcranGameOver(ts); break;
+        case "Victoire":               afficheVictoire(ts); break;
+    }
 
-  switch (etatJeu) {
-    case "MenuPrincipal":
-      afficheMenuPrincipal();
-      break;
-    case "JeuEnCours":
-      updateJeu();
-      break;
-    case "EcranChangementNiveau":
-      afficheEcranChangementNiveau();
-      break;
-    case "GameOver":
-      afficheEcranGameOver();
-  }
+    // Particules & textes flottants (toujours au-dessus)
+    particules.forEach(p => { p.update(); p.draw(ctx); });
+    particules = particules.filter(p => !p.dead);
+    floatingTexts.forEach(t => { t.update(); t.draw(ctx); });
+    floatingTexts = floatingTexts.filter(t => !t.dead);
 
-  // on demande Ã  redessiner 60 fois par seconde
-  requestAnimationFrame(animationLoop);
+    ctx.restore();
+    requestAnimationFrame(animationLoop);
 }
 
+// ---- Décor parallaxe ---------------------------------------
+function drawBackground(ts) {
+    // Lune
+    const t = ts * 0.0002;
+    ctx.save();
+    ctx.globalAlpha = 0.85;
+    const moonX = 500, moonY = 80;
+    const grad = ctx.createRadialGradient(moonX, moonY, 5, moonX, moonY, 50);
+    grad.addColorStop(0, "rgba(255, 255, 230, 0.95)");
+    grad.addColorStop(0.4, "rgba(255, 210, 63, 0.4)");
+    grad.addColorStop(1, "rgba(255, 210, 63, 0)");
+    ctx.fillStyle = grad;
+    ctx.fillRect(moonX - 60, moonY - 60, 120, 120);
+    ctx.fillStyle = "#fff6d4";
+    ctx.beginPath();
+    ctx.arc(moonX, moonY, 28, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
 
-function afficheInfoJeu() {
-  ctx.save();
-  ctx.fillStyle = "orange";
-  ctx.font = "30pt Calibri";
-  ctx.fillText("Niveau : " + niveauCourant, 400, 40);
+    // Collines lointaines
+    ctx.save();
+    ctx.fillStyle = "rgba(70, 32, 110, 0.6)";
+    ctx.beginPath();
+    ctx.moveTo(0, 380);
+    for (let x = 0; x <= canvasLargeur; x += 40) {
+        ctx.lineTo(x, 380 - Math.sin(x * 0.02 + t) * 18 - 30);
+    }
+    ctx.lineTo(canvasLargeur, canvasHauteur);
+    ctx.lineTo(0, canvasHauteur);
+    ctx.closePath();
+    ctx.fill();
 
-  ctx.lineWidth = 2;
-  ctx.strokeStyle = "red";
-  ctx.strokeText("Niveau : " + niveauCourant, 400, 40);
+    ctx.fillStyle = "rgba(40, 16, 80, 0.75)";
+    ctx.beginPath();
+    ctx.moveTo(0, 420);
+    for (let x = 0; x <= canvasLargeur; x += 30) {
+        ctx.lineTo(x, 420 - Math.sin(x * 0.03 + t * 2) * 14 - 10);
+    }
+    ctx.lineTo(canvasLargeur, canvasHauteur);
+    ctx.lineTo(0, canvasHauteur);
+    ctx.closePath();
+    ctx.fill();
 
-  ctx.fillText(etatJeu, 300, 100);
-  ctx.restore();
-}
-function afficheMenuPrincipal() {
-  ctx.save();
-  ctx.translate(0, 100);
-  ctx.fillStyle = "green";
-  ctx.font = "30pt Calibri";
-  ctx.fillText("MENU PRINCIPAL", 100, 20);
+    // Sol
+    const floorGrad = ctx.createLinearGradient(0, 460, 0, canvasHauteur);
+    floorGrad.addColorStop(0, "rgba(255, 43, 214, 0.2)");
+    floorGrad.addColorStop(1, "rgba(10, 3, 51, 0.95)");
+    ctx.fillStyle = floorGrad;
+    ctx.fillRect(0, 460, canvasLargeur, canvasHauteur - 460);
 
-  ctx.fillText("Cliquez pour démarrer", 65, 60);
-
-
-
-  ctx.restore();
-}
-
-function updateJeu() {
-
-
-  zelda.draw(ctx);
-  updateBalles();
-  updatePillards();
-  updateScore();
-  
-
-  // 3 on déplace les objets
-
-
-  // 4 on peut faire autre chose (par ex: detecter des collisions,
-  // ou prendre en compte le clavier, la souris, la manette de jeu)
-  traiteCollisionsJoueurAvecBords();
-
-
-  if (inputKeys.get("ArrowRight") == true) {
-    zelda.move("ArrowRight", Date.now());
-  }
-  if (inputKeys.get("ArrowLeft") == true) {
-    zelda.move("ArrowLeft", Date.now());
-  }
-  if (inputKeys.get("a") == true) {
-    zelda.attack("a");
-  }
-
-  if (niveauFini()) {
-    etatJeu = "EcranChangementNiveau";
-  }
-  else {
-    if (tableauDesBalles.length === 0) { creerDesBalles(niveauCourant + 1); }
-    if (tableauDesPillards.length === 0 && niveauCourant>2) { creerDesPillards(niveauCourant/5); }
-  }
-
-  if(score<= -200){etatJeu = "GameOver";}
-
+    // Ligne de néon au sol
+    ctx.strokeStyle = "rgba(56, 231, 255, 0.8)";
+    ctx.lineWidth = 2;
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = "#38e7ff";
+    ctx.beginPath();
+    ctx.moveTo(0, 460);
+    ctx.lineTo(canvasLargeur, 460);
+    ctx.stroke();
+    ctx.restore();
 }
 
-function afficheEcranChangementNiveau() {
-  ctx.save();
-  ctx.translate(0, 100);
-  ctx.fillStyle = "green";
-  ctx.font = "30pt Calibri";
-  ctx.fillText("Changement niveau", 100, 20);
+// ---- JEU EN COURS ------------------------------------------
+function updateJeu(dt, ts) {
+    // Pause
+    if (inputKeys.get("p") && !pressedOnce.has("p")) {
+        pressedOnce.add("p");
+        etatJeu = "Pause";
+        return;
+    }
 
-  ctx.fillText("Cliquez pour niveau suivant", 65, 60);
+    // Contrôles
+    let moving = false;
+    if (inputKeys.get("ArrowRight")) { zelda.moveRight(); moving = true; }
+    if (inputKeys.get("ArrowLeft"))  { zelda.moveLeft();  moving = true; }
+    if (!moving) zelda.idle();
 
-  ctx.restore();
+    if (inputKeys.get(" ") && !pressedOnce.has(" ")) {
+        pressedOnce.add(" ");
+        zelda.jump();
+    }
+    if ((inputKeys.get("a") || inputKeys.get("A")) && !pressedOnce.has("a")) {
+        pressedOnce.add("a");
+        if (zelda.attack()) {
+            spawnSlashParticles();
+        }
+        // Raccourci : 'a' passe également au niveau suivant
+        etatJeu = "EcranChangementNiveau";
+        return;
+    }
+
+    zelda.update(dt);
+    traiteCollisionsJoueurAvecBords();
+
+    // Pièces
+    tableauDesBalles.forEach(b => {
+        b.move();
+        traiteCollisionBalleAvecMonstre(b);
+    });
+    tableauDesBalles = tableauDesBalles.filter(b => b.y <= canvasHauteur && !b._pickedUp);
+
+    // Pillards
+    tableauDesPillards.forEach(p => {
+        p.move();
+        traiteCollisionsPillardAvecBords(p);
+        traiteCollisionJoueurAvecPillard(p);
+    });
+    tableauDesPillards = tableauDesPillards.filter(p => !p._dead);
+
+    // Expiration du combo
+    if (ts - lastCoinTime > comboTimeout && combo > 1) {
+        combo = 1;
+        toggleComboCard(false);
+        updateHUD();
+    }
+
+    // Dessin : pillards, pièces, héros
+    tableauDesPillards.forEach(p => p.draw(ctx));
+    tableauDesBalles.forEach(b => b.draw(ctx));
+    zelda.draw(ctx);
+
+    drawHUDCanvas();
+
+    // Conditions de transition
+    if (niveauFini()) {
+        etatJeu = "EcranChangementNiveau";
+        return;
+    }
+    if (tableauDesBalles.length === 0) creerDesBalles(niveauCourant + 2);
+    if (tableauDesPillards.length === 0 && niveauCourant > 1) {
+        creerDesPillards(Math.min(5, Math.ceil(niveauCourant / 2)));
+    }
+
+    if (score <= -200 || vies <= 0) {
+        etatJeu = "GameOver";
+    }
+    if (niveauCourant > 10) {
+        etatJeu = "Victoire";
+    }
 }
-function afficheEcranGameOver() {
-  niveauCourant = 1;
-  score = 0;
-  tableauDesBalles=[];
-  tableauDesPillards=[];
-  etatJeu = "MenuPrincipal";
- }
 
+// ---- HUD in-canvas (barre de progression) ------------------
+function drawHUDCanvas() {
+    const target = niveauCourant * 30;
+    const pct = Math.max(0, Math.min(1, score / target));
+    ctx.save();
+    ctx.fillStyle = "rgba(10,3,40,0.7)";
+    ctx.fillRect(20, 20, 200, 12);
+    const barGrad = ctx.createLinearGradient(20, 20, 220, 32);
+    barGrad.addColorStop(0, "#38e7ff");
+    barGrad.addColorStop(1, "#ff2bd6");
+    ctx.fillStyle = barGrad;
+    ctx.fillRect(20, 20, 200 * pct, 12);
+    ctx.strokeStyle = "rgba(255,255,255,0.4)";
+    ctx.strokeRect(20, 20, 200, 12);
+    ctx.font = "10px 'Press Start 2P', monospace";
+    ctx.fillStyle = "#ecf0ff";
+    ctx.fillText("PROGRESSION", 20, 50);
+    ctx.restore();
+}
 
+// ---- MENU PRINCIPAL ----------------------------------------
+function afficheMenuPrincipal(ts) {
+    menuTick++;
+    ctx.save();
+    // Titre
+    const pulse = Math.sin(ts * 0.003) * 0.1 + 1;
+    ctx.translate(canvasLargeur / 2, 160);
+    ctx.scale(pulse, pulse);
+    ctx.font = "bold 42px 'Press Start 2P', monospace";
+    ctx.textAlign = "center";
+    ctx.shadowBlur = 25;
+    ctx.shadowColor = "#ff2bd6";
+    ctx.fillStyle = "#ff2bd6";
+    ctx.fillText("ZELDA'S", 0, 0);
+    ctx.shadowColor = "#38e7ff";
+    ctx.fillStyle = "#38e7ff";
+    ctx.fillText("QUEST", 0, 55);
+    ctx.restore();
+
+    // Bouton jouer
+    const blink = Math.floor(ts / 500) % 2;
+    ctx.save();
+    ctx.font = "20px 'Press Start 2P', monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = blink ? "#ffd23f" : "#ecf0ff";
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = "#ffd23f";
+    ctx.fillText("► CLIQUE POUR JOUER ◄", canvasLargeur / 2, 340);
+    ctx.restore();
+
+    // Petits conseils
+    ctx.save();
+    ctx.font = "11px 'Press Start 2P', monospace";
+    ctx.fillStyle = "rgba(236, 240, 255, 0.7)";
+    ctx.textAlign = "center";
+    ctx.fillText("← → pour te déplacer   A pour attaquer   ESPACE pour sauter", canvasLargeur / 2, 400);
+    ctx.restore();
+}
+
+function drawPauseOverlay() {
+    // Continue à dessiner le monde en fond gelé
+    tableauDesPillards.forEach(p => p.draw(ctx));
+    tableauDesBalles.forEach(b => b.draw(ctx));
+    zelda.draw(ctx);
+
+    ctx.save();
+    ctx.fillStyle = "rgba(11, 2, 33, 0.75)";
+    ctx.fillRect(0, 0, canvasLargeur, canvasHauteur);
+    ctx.fillStyle = "#ffd23f";
+    ctx.font = "bold 36px 'Press Start 2P', monospace";
+    ctx.textAlign = "center";
+    ctx.shadowBlur = 20;
+    ctx.shadowColor = "#ffd23f";
+    ctx.fillText("PAUSE", canvasLargeur / 2, 230);
+    ctx.font = "14px 'Press Start 2P', monospace";
+    ctx.fillStyle = "#ecf0ff";
+    ctx.fillText("Appuie sur P pour reprendre", canvasLargeur / 2, 280);
+    ctx.restore();
+
+    if (inputKeys.get("p") && !pressedOnce.has("p")) {
+        pressedOnce.add("p");
+        etatJeu = "JeuEnCours";
+    }
+}
+
+function afficheEcranChangementNiveau(ts) {
+    const blink = Math.floor(ts / 500) % 2;
+    ctx.save();
+    ctx.fillStyle = "rgba(11, 2, 33, 0.65)";
+    ctx.fillRect(0, 0, canvasLargeur, canvasHauteur);
+    ctx.textAlign = "center";
+    ctx.font = "bold 26px 'Press Start 2P', monospace";
+    ctx.shadowBlur = 18;
+    ctx.shadowColor = "#5bff98";
+    ctx.fillStyle = "#5bff98";
+    ctx.fillText("NIVEAU " + niveauCourant + " TERMINÉ !", canvasLargeur / 2, 200);
+    ctx.font = "16px 'Press Start 2P', monospace";
+    ctx.fillStyle = blink ? "#ffd23f" : "#ecf0ff";
+    ctx.fillText("Clique pour continuer", canvasLargeur / 2, 270);
+    ctx.restore();
+}
+
+function afficheEcranGameOver(ts) {
+    const blink = Math.floor(ts / 500) % 2;
+    ctx.save();
+    ctx.fillStyle = "rgba(40, 0, 0, 0.8)";
+    ctx.fillRect(0, 0, canvasLargeur, canvasHauteur);
+    ctx.textAlign = "center";
+    ctx.font = "bold 36px 'Press Start 2P', monospace";
+    ctx.shadowBlur = 25;
+    ctx.shadowColor = "#ff5470";
+    ctx.fillStyle = "#ff5470";
+    ctx.fillText("GAME OVER", canvasLargeur / 2, 190);
+    ctx.font = "14px 'Press Start 2P', monospace";
+    ctx.fillStyle = "#ecf0ff";
+    ctx.fillText("Niveau atteint : " + niveauCourant, canvasLargeur / 2, 250);
+    ctx.fillText("Score final : " + score, canvasLargeur / 2, 280);
+    ctx.fillStyle = blink ? "#ffd23f" : "#9aa3c7";
+    ctx.fillText("Clique pour recommencer", canvasLargeur / 2, 340);
+    ctx.restore();
+}
+
+function afficheVictoire(ts) {
+    const blink = Math.floor(ts / 500) % 2;
+    ctx.save();
+    ctx.fillStyle = "rgba(10, 40, 10, 0.75)";
+    ctx.fillRect(0, 0, canvasLargeur, canvasHauteur);
+    ctx.textAlign = "center";
+    ctx.font = "bold 34px 'Press Start 2P', monospace";
+    ctx.shadowBlur = 25;
+    ctx.shadowColor = "#5bff98";
+    ctx.fillStyle = "#5bff98";
+    ctx.fillText("VICTOIRE !", canvasLargeur / 2, 180);
+    ctx.font = "14px 'Press Start 2P', monospace";
+    ctx.fillStyle = "#ecf0ff";
+    ctx.fillText("Score final : " + score, canvasLargeur / 2, 250);
+    ctx.fillStyle = blink ? "#ffd23f" : "#9aa3c7";
+    ctx.fillText("Clique pour rejouer", canvasLargeur / 2, 310);
+    ctx.restore();
+}
+
+// ---- Spawn -------------------------------------------------
 function creerDesBalles(nb) {
-
-  for (let i = 0; i < nb; i++) {
-    let x = Math.random() * canvas.width;
-    let y = 0;
-
-    let vy = Math.random() * 2;
-    if (vy < 1) { vy = 1; }
-    let b = new Monnet(x, y, 0, 0, 0.3, vy);
-
-
-    tableauDesBalles.push(b);
-  }
-
-
+    for (let i = 0; i < nb; i++) {
+        const x = 30 + Math.random() * (canvas.width - 120);
+        const y = -Math.random() * 300;
+        const vy = 1 + Math.random() * (1 + niveauCourant * 0.2);
+        tableauDesBalles.push(new Monnet(x, y, 0, 0, 0.3, vy));
+    }
 }
 
 function creerDesPillards(nb) {
-
-  for (let i = 0; i < nb; i++) {
-    let x = Math.random() * canvas.width;
-    let y = canvas.height-45;
-    let vx = -5 + Math.random() * 5;
-    if (vx < 1) { vx = 1; }
-
-    let b = new Pillard(x, y, 0, 2, 0.5, vx);
-
-  
-    tableauDesPillards.push(b);
-    
-  }
-
-  // on ajoute une balle chercheuse dans le tableau
-  //balleChercheuse = new BalleChercheuse(100, 100, 40, "red", 0, 0);
-  //tableauDesBalles.push(balleChercheuse);
+    for (let i = 0; i < nb; i++) {
+        const x = Math.random() * (canvas.width - 80);
+        const y = canvas.height - 90;
+        let vx = 1.5 + Math.random() * 2 + niveauCourant * 0.15;
+        if (Math.random() < 0.5) vx = -vx;
+        tableauDesPillards.push(new Pillard(x, y, 0, 0, 0.7, vx));
+    }
 }
-
-
-function updateBalles() {
-  // utilisation d'un itérateur sur le tableau
-  tableauDesBalles.forEach((b) => {
-    b.draw(ctx);
-    traiteCollisionsBalleAvecBords(b);
-    traiteCollisionBalleAvecMonstre(b);
-
-    b.move();
-  });
-}
-
-function updatePillards() {
-  // utilisation d'un itérateur sur le tableau
-  tableauDesPillards.forEach((b) => {
-    b.draw(ctx);
-    traiteCollisionJoueurAvecPillard(b);
-    traiteCollisionsPillardAvecBords(b);
-    b.move();
-  });
-}
-
-
-function updateScore() {
-  let spanScore = document.querySelector("#score");
-  spanScore.innerHTML = "<i>" + score + "</i>";
-}
-
 
 function niveauFini() {
-  if (score >= (niveauCourant * 10) / 0.5) {
-    score = 0;
-    return true;
-  }
+    return score >= niveauCourant * 30;
 }
 
 function niveauSuivant() {
-  console.log("NIVEAU SUIVANT");
-  niveauCourant++;
-  creerDesBalles(niveauCourant + 1);
-  if (niveauCourant > 2) { creerDesPillards(niveauCourant); }
-  etatJeu = "JeuEnCours";
+    niveauCourant++;
+    tableauDesBalles = [];
+    tableauDesPillards = [];
+    creerDesBalles(niveauCourant + 2);
+    if (niveauCourant > 1) creerDesPillards(Math.min(5, Math.ceil(niveauCourant / 2)));
+    etatJeu = "JeuEnCours";
+    updateHUD();
 }
 
-function traiteCollisionsBalleAvecBords(b) {
-  if (b.y > canvas.height) {
-    let index = tableauDesBalles.indexOf(b);
-    tableauDesBalles.splice(index, 1);
-  }
+// ---- Callbacks collisions (appelés depuis collisions.js) ---
+function onCoinCollected(b) {
+    if (b._pickedUp) return;
+    b._pickedUp = true;
+    playSafe("gain");
+
+    const now = performance.now();
+    if (now - lastCoinTime < comboTimeout) {
+        combo = Math.min(10, combo + 1);
+    } else {
+        combo = 1;
+    }
+    lastCoinTime = now;
+
+    const gain = 10 * combo;
+    score += gain;
+
+    spawnCoinParticles(b.cx, b.cy);
+    floatingTexts.push(new FloatingText(b.cx, b.cy, "+" + gain, combo > 1 ? "#5bff98" : "#ffd23f"));
+    if (combo >= 2) {
+        floatingTexts.push(new FloatingText(b.cx, b.cy - 22, "x" + combo + " COMBO", "#38e7ff"));
+    }
+    toggleComboCard(combo > 1);
+    updateHUD();
+}
+
+function onPillardKilled(p) {
+    p._dead = true;
+    score += 25;
+    spawnExplosion(p.cx, p.cy, "#ff5470");
+    floatingTexts.push(new FloatingText(p.cx, p.cy, "+25", "#5bff98"));
+    shake.trigger(5);
+    updateHUD();
+}
+
+function onPillardHit(p) {
+    if (zelda.hit()) {
+        vies--;
+        score -= 20;
+        shake.trigger(10);
+        spawnExplosion(zelda.cx, zelda.cy, "#ff5470");
+        floatingTexts.push(new FloatingText(zelda.cx, zelda.cy, "-20", "#ff5470"));
+        // Repousse le pillard pour éviter collisions répétées
+        p.vx = -p.vx;
+        p.x += p.vx * 8;
+        updateHUD();
+    }
+}
+
+function spawnCoinParticles(x, y) {
+    for (let i = 0; i < 14; i++) {
+        particules.push(new Particule(x, y, i % 2 ? "#ffd23f" : "#fff6d4"));
+    }
+}
+function spawnExplosion(x, y, color) {
+    for (let i = 0; i < 20; i++) {
+        particules.push(new Particule(x, y, color));
+    }
+}
+function spawnSlashParticles() {
+    const box = zelda.getAttackBox();
+    if (!box) return;
+    for (let i = 0; i < 6; i++) {
+        particules.push(new Particule(box.x + box.w / 2, box.y + box.h / 2, "#38e7ff"));
+    }
+}
+
+// ---- DOM HUD -----------------------------------------------
+function updateHUD() {
+    const s = document.querySelector("#score");
+    const n = document.querySelector("#niveau");
+    const v = document.querySelector("#vies");
+    const c = document.querySelector("#combo");
+    if (s) s.textContent = score;
+    if (n) n.textContent = niveauCourant;
+    if (c) c.textContent = "x" + combo;
+    if (v) {
+        const hearts = v.querySelectorAll(".heart");
+        hearts.forEach((h, i) => {
+            h.classList.toggle("lost", i >= vies);
+        });
+    }
+}
+function toggleComboCard(active) {
+    const el = document.getElementById("comboCard");
+    if (el) el.classList.toggle("active", active);
+}
+
+function playSafe(name) {
+    if (!soundOn) return;
+    try { assets[name] && assets[name].play && assets[name].play(); } catch (e) { /* ignore */ }
 }
